@@ -1,0 +1,17 @@
+[package]
+name = "shot"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+argh = "0.1.19"
+memmap2 = "0.9.12"
+nix = { version = "0.32.0", features = ["process"] }
+png = "0.18.1"
+rustix = { version = "1.1.6", features = ["fs"] }
+wayrs-client = "1.3.1"
+wayrs-protocols = { version = "0.14.11", features = ["cursor-shape-v1", "ext-data-control-v1", "viewporter", "wlr-layer-shell-unstable-v1", "wlr-screencopy-unstable-v1"] }
+
+[patch.crates-io]
+# temporary until wayrs gets updated
+wayrs-scanner = { git = "https://github.com/MaxVerevkin/wayrs", rev = "c3df47706827de7383b25e5d80a041c36c01f1dd" }
