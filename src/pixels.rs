@@ -28,7 +28,7 @@ pub fn encode_png(pixels: &[u8], info: BufferInfo) -> Result<Vec<u8>, Box<dyn Er
     let mut encoder = png::Encoder::new(&mut png, info.width, info.height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
-    encoder.set_compression(png::Compression::Fast);
+    encoder.set_compression(png::Compression::Balanced);
     encoder.write_header()?.write_image_data(&rgba)?;
     Ok(png)
 }

@@ -1,5 +1,3 @@
-//! Fullscreen surface on the overlay layer that grabs the keyboard.
-
 use std::error::Error;
 
 use wayrs_client::protocol::{WlBuffer, WlCompositor, WlOutput, WlSurface};
@@ -19,7 +17,6 @@ pub struct Overlay {
 }
 
 impl Overlay {
-    /// Returns `None` if the compositor closed it right away.
     pub fn new(
         conn: &mut Connection<State>,
         state: &mut State,

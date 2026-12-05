@@ -14,7 +14,7 @@ shot -s       # select a region first and copy it to the clipboard
 ## Installation
 
 ```sh
-cargo install --path
+cargo install --path . 
 ```
 
 ## Wayland Protocols used

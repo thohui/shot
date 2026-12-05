@@ -1,5 +1,3 @@
-//! Capturing a monitor with wlr-screencopy into shared memory.
-
 use std::error::Error;
 
 use wayrs_client::protocol::{WlOutput, WlShm};

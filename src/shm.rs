@@ -53,7 +53,6 @@ impl ShmBuffers {
                     info.height as i32,
                     info.stride as i32,
                     info.format,
-                    // the only buffer event: the compositor is done reading it
                     move |_| busy[i].store(false, Ordering::Relaxed),
                 )
             })
