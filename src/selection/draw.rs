@@ -1,7 +1,7 @@
-use super::Region;
+use super::PixelRect;
 use crate::shm::BufferInfo;
 
-const BORDER: u32 = 2;
+const BORDER: i64 = 2;
 const WHITE: [u8; 4] = [255; 4];
 
 pub fn dim(pixels: &[u8]) -> Vec<u8> {
@@ -13,29 +13,38 @@ pub fn draw(
     pixels: &[u8],
     dimmed: &[u8],
     info: BufferInfo,
-    region: Option<Region>,
+    region: Option<PixelRect>,
 ) {
     buf.copy_from_slice(dimmed);
     let Some(r) = region else { return };
     let stride = info.stride as usize;
+    let (w, h) = (info.width as i64, info.height as i64);
 
-    for y in r.y..r.y + r.height {
-        let start = y as usize * stride + r.x as usize * 4;
-        let end = start + r.width as usize * 4;
-        buf[start..end].copy_from_slice(&pixels[start..end]);
+    if let Some(c) = r.clip(w, h) {
+        for y in c.y0..c.y1 {
+            let start = y as usize * stride + c.x0 as usize * 4;
+            let end = y as usize * stride + c.x1 as usize * 4;
+            buf[start..end].copy_from_slice(&pixels[start..end]);
+        }
     }
 
-    let b = BORDER.min(r.width).min(r.height);
-    fill(buf, stride, r.x, r.y, r.width, b);
-    fill(buf, stride, r.x, r.y + r.height - b, r.width, b);
-    fill(buf, stride, r.x, r.y, b, r.height);
-    fill(buf, stride, r.x + r.width - b, r.y, b, r.height);
+    let b = BORDER.min(r.x1 - r.x0).min(r.y1 - r.y0);
+    let edges = [
+        PixelRect { y1: r.y0 + b, ..r },
+        PixelRect { y0: r.y1 - b, ..r },
+        PixelRect { x1: r.x0 + b, ..r },
+        PixelRect { x0: r.x1 - b, ..r },
+    ];
+    for edge in edges.into_iter().filter_map(|e| e.clip(w, h)) {
+        fill(buf, stride, edge);
+    }
 }
 
-fn fill(buf: &mut [u8], stride: usize, x: u32, y: u32, w: u32, h: u32) {
-    for row in y..y + h {
-        let start = row as usize * stride + x as usize * 4;
-        let (pixels, _) = buf[start..start + w as usize * 4].as_chunks_mut::<4>();
+fn fill(buf: &mut [u8], stride: usize, r: PixelRect) {
+    for y in r.y0..r.y1 {
+        let start = y as usize * stride + r.x0 as usize * 4;
+        let end = y as usize * stride + r.x1 as usize * 4;
+        let (pixels, _) = buf[start..end].as_chunks_mut::<4>();
         pixels.fill(WHITE);
     }
 }

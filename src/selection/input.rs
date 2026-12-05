@@ -4,7 +4,7 @@ use wayrs_protocols::cursor_shape_v1::{
     WpCursorShapeDeviceV1, WpCursorShapeManagerV1, wp_cursor_shape_device_v1,
 };
 
-use super::{Region, Status};
+use super::{Rect, Status};
 use crate::State;
 
 const BTN_LEFT: u32 = 0x110; // linux/input-event-codes.h
@@ -47,35 +47,35 @@ fn on_pointer_event(ctx: EventCtx<State, WlPointer>, cursor: Option<WpCursorShap
     let sel = &mut ctx.state.selection;
     match ctx.event {
         wl_pointer::Event::Enter(args) => {
-            sel.pointer = sel.to_pixels(args.surface_x.as_f64(), args.surface_y.as_f64());
+            sel.enter(
+                args.surface,
+                args.surface_x.as_f64(),
+                args.surface_y.as_f64(),
+            );
             if let Some(device) = cursor {
                 use wp_cursor_shape_device_v1::Shape;
                 device.set_shape(ctx.conn, args.serial, Shape::Crosshair);
             }
         }
         wl_pointer::Event::Motion(args) => {
-            sel.pointer = sel.to_pixels(args.surface_x.as_f64(), args.surface_y.as_f64());
+            sel.motion(args.surface_x.as_f64(), args.surface_y.as_f64());
             if sel.drag_start.is_some() {
-                sel.dirty = true;
+                sel.redraw();
             }
         }
         wl_pointer::Event::Button(args) if args.button == BTN_LEFT => match args.state {
             wl_pointer::ButtonState::Pressed => {
                 sel.drag_start = Some(sel.pointer);
-                sel.dirty = true;
+                sel.redraw();
             }
             wl_pointer::ButtonState::Released => match sel.region() {
-                Some(
-                    r @ Region {
-                        width: 1..,
-                        height: 1..,
-                        ..
-                    },
-                ) => sel.status = Status::Done(r),
+                Some(r @ Rect { width, height, .. }) if width >= 1.0 && height >= 1.0 => {
+                    sel.status = Status::Done(r)
+                }
                 // reset if the drag didn't move
                 _ => {
                     sel.drag_start = None;
-                    sel.dirty = true;
+                    sel.redraw();
                 }
             },
             _ => {}

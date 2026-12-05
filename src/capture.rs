@@ -32,6 +32,7 @@ pub fn capture_output(
     manager: ZwlrScreencopyManagerV1,
     output: WlOutput,
 ) -> Result<(Vec<u8>, BufferInfo), Box<dyn Error>> {
+    state.capture = Capture::default();
     let frame = manager.capture_output_with_cb(conn, 0, output, on_frame_event); // 0 = no cursor
     dispatch_until(conn, state, |s| s.capture.status != CaptureStatus::Waiting)?;
     if state.capture.status == CaptureStatus::Failed {

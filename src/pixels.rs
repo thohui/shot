@@ -2,21 +2,53 @@ use std::error::Error;
 
 use wayrs_client::protocol::wl_shm;
 
-use crate::selection::Region;
+use crate::output::Screen;
+use crate::selection::Rect;
 use crate::shm::BufferInfo;
 
-pub fn crop(pixels: &[u8], info: BufferInfo, region: Region) -> (Vec<u8>, BufferInfo) {
-    let row_len = region.width as usize * 4;
-    let mut out = Vec::with_capacity(row_len * region.height as usize);
-    for y in region.y..region.y + region.height {
-        let start = y as usize * info.stride as usize + region.x as usize * 4;
-        out.extend_from_slice(&pixels[start..start + row_len]);
+/// Stitches the selected part of every screen into one image.
+pub fn compose(screens: &[Screen], rect: Rect) -> (Vec<u8>, BufferInfo) {
+    let scale = screens
+        .iter()
+        .filter(|s| s.visible(rect).is_some())
+        .map(Screen::scale)
+        .fold(0.0, f64::max);
+    let width = ((rect.width * scale).round() as u32).max(1);
+    let height = ((rect.height * scale).round() as u32).max(1);
+    let stride = width as usize * 4;
+    let mut out = vec![0; stride * height as usize]; // transparent where there is no output
+
+    for screen in screens {
+        let s = screen.scale();
+        let map = |d: u32, start: f64, origin: i32, len: i32, max: u32| {
+            let l = start + (d as f64 + 0.5) / scale - origin as f64;
+            (0.0..len as f64)
+                .contains(&l)
+                .then(|| ((l * s) as usize).min(max as usize - 1))
+        };
+        let o = screen.output;
+        let cols: Vec<_> = (0..width)
+            .map(|dx| map(dx, rect.x, o.x, o.width, screen.info.width))
+            .collect();
+        for dy in 0..height {
+            let Some(sy) = map(dy, rect.y, o.y, o.height, screen.info.height) else {
+                continue;
+            };
+            let src_row = &screen.pixels[sy * screen.info.stride as usize..];
+            let dst_row = &mut out[dy as usize * stride..];
+            for (dx, sx) in cols.iter().enumerate() {
+                if let Some(sx) = sx {
+                    dst_row[dx * 4..dx * 4 + 4].copy_from_slice(&src_row[sx * 4..sx * 4 + 4]);
+                }
+            }
+        }
     }
+
     let info = BufferInfo {
-        width: region.width,
-        height: region.height,
-        stride: region.width * 4,
-        ..info
+        format: wl_shm::Format::Argb8888,
+        width,
+        height,
+        stride: stride as u32,
     };
     (out, info)
 }

@@ -1,10 +1,11 @@
 mod capture;
 mod clipboard;
+mod output;
 mod pixels;
 mod selection;
 mod shm;
 
-use wayrs_client::protocol::{WlOutput, WlSeat, WlShm};
+use wayrs_client::protocol::{WlSeat, WlShm};
 use wayrs_client::{Connection, IoMode};
 use wayrs_protocols::ext_data_control_v1::ExtDataControlManagerV1;
 use wayrs_protocols::wlr_screencopy_unstable_v1::ZwlrScreencopyManagerV1;
@@ -22,6 +23,7 @@ struct State {
     capture: capture::Capture,
     selection: selection::Selection,
     clipboard: clipboard::Clipboard,
+    outputs: Vec<output::Output>,
 }
 
 fn dispatch_until<D>(
@@ -54,24 +56,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let shm: WlShm = conn.bind_singleton(1)?;
     let screencopy: ZwlrScreencopyManagerV1 = conn.bind_singleton(3)?;
-    let output: WlOutput = conn.bind_singleton(1..=4)?; // monitor
+    let outputs = output::bind_all(&mut conn)?;
     let seat: WlSeat = conn.bind_singleton(3..=5)?; // v3+ for releasing pointer/keyboard
     let data_control: ExtDataControlManagerV1 = conn.bind_singleton(1)?;
 
     let mut state = State::default();
 
-    let (pixels, info) = capture::capture_output(&mut conn, &mut state, shm, screencopy, output)?;
-
     let png = if args.selection {
-        let Some(region) =
-            selection::select_region(&mut conn, &mut state, shm, seat, output, &pixels, info)?
+        let mut screens = Vec::new();
+        for output in output::layout(&mut conn, &mut state, &outputs)? {
+            let (pixels, info) =
+                capture::capture_output(&mut conn, &mut state, shm, screencopy, output.wl)?;
+            screens.push(output::Screen {
+                output,
+                pixels,
+                info,
+            });
+        }
+        let Some(rect) = selection::select_region(&mut conn, &mut state, shm, seat, &screens)?
         else {
             println!("selection cancelled");
             return Ok(());
         };
-        let (cropped, cropped_info) = pixels::crop(&pixels, info, region);
-        pixels::encode_png(&cropped, cropped_info)?
+        let (pixels, info) = pixels::compose(&screens, rect);
+        pixels::encode_png(&pixels, info)?
     } else {
+        let (pixels, info) =
+            capture::capture_output(&mut conn, &mut state, shm, screencopy, outputs[0])?;
         pixels::encode_png(&pixels, info)?
     };
 
