@@ -21,7 +21,40 @@ pub fn crop(pixels: &[u8], info: BufferInfo, region: Region) -> (Vec<u8>, Buffer
     (out, info)
 }
 
-/// Convert raw shm pixels to PNG bytes.
+/// Convert captured pixels to Xrgb8888/Argb8888 without row padding.
+pub fn normalize(pixels: &[u8], info: BufferInfo) -> Result<(Vec<u8>, BufferInfo), Box<dyn Error>> {
+    use wl_shm::Format;
+    // bytes per pixel, offsets of B/G/R/A, output format
+    let (bpp, [b, g, r], alpha, format) = match info.format {
+        Format::Argb8888 => (4, [0, 1, 2], Some(3), Format::Argb8888),
+        Format::Xrgb8888 => (4, [0, 1, 2], None, Format::Xrgb8888),
+        Format::Abgr8888 => (4, [2, 1, 0], Some(3), Format::Argb8888),
+        Format::Xbgr8888 => (4, [2, 1, 0], None, Format::Xrgb8888),
+        Format::Rgb888 => (3, [0, 1, 2], None, Format::Xrgb8888),
+        Format::Bgr888 => (3, [2, 1, 0], None, Format::Xrgb8888),
+        other => return Err(format!("unsupported pixel format {other:?}").into()),
+    };
+
+    let row_len = info.width as usize * bpp;
+    let mut out = Vec::with_capacity(info.width as usize * 4 * info.height as usize);
+    for row in pixels
+        .chunks(info.stride as usize)
+        .take(info.height as usize)
+    {
+        for px in row[..row_len].chunks_exact(bpp) {
+            let a = alpha.map_or(255, |i| px[i]);
+            out.extend_from_slice(&[px[b], px[g], px[r], a]);
+        }
+    }
+    let info = BufferInfo {
+        format,
+        stride: info.width * 4,
+        ..info
+    };
+    Ok((out, info))
+}
+
+/// Convert raw pixels to PNG bytes.
 pub fn encode_png(pixels: &[u8], info: BufferInfo) -> Result<Vec<u8>, Box<dyn Error>> {
     let rgba = to_rgba(pixels, info)?;
     let mut png = Vec::new();

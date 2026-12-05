@@ -6,12 +6,13 @@ use wayrs_protocols::wlr_screencopy_unstable_v1::{
     ZwlrScreencopyFrameV1, ZwlrScreencopyManagerV1, zwlr_screencopy_frame_v1,
 };
 
+use crate::pixels;
 use crate::shm::{BufferInfo, ShmBuffers};
 use crate::{State, dispatch_until};
 
 #[derive(Default)]
 pub struct Capture {
-    buffer: Option<BufferInfo>,
+    offers: Vec<BufferInfo>, // formats the compositor can copy into
     status: CaptureStatus,
 }
 
@@ -37,10 +38,8 @@ pub fn capture_output(
         return Err("compositor refused the capture".into());
     }
 
-    let info = state
-        .capture
-        .buffer
-        .ok_or("compositor offered no shared-memory buffer")?;
+    let info = choose_buffer(&state.capture.offers)
+        .ok_or("compositor offered no supported shared-memory buffer format")?;
 
     let mut buffers = ShmBuffers::new(conn, shm, info, 1)?;
     let (buffer, bytes) = buffers.next_free().ok_or("no free buffer")?;
@@ -57,10 +56,26 @@ pub fn capture_output(
 
     // perf: copy the pixels out and free the shared memory right away,
     // since we may keep running for a long time to serve the clipboard.
-    let pixels = bytes.to_vec();
+    let (pixels, info) = pixels::normalize(bytes, info)?;
     frame.destroy(conn);
     buffers.destroy(conn);
     Ok((pixels, info))
+}
+
+/// Chooses the best pixel format the client supports
+fn choose_buffer(offers: &[BufferInfo]) -> Option<BufferInfo> {
+    use wayrs_client::protocol::wl_shm::Format;
+    let rank = |f: Format| match f {
+        Format::Xrgb8888 | Format::Argb8888 => Some(0),
+        Format::Xbgr8888 | Format::Abgr8888 => Some(1),
+        Format::Rgb888 | Format::Bgr888 => Some(2),
+        _ => None,
+    };
+    offers
+        .iter()
+        .filter_map(|o| Some((rank(o.format)?, *o)))
+        .min_by_key(|(r, _)| *r)
+        .map(|(_, o)| o)
 }
 
 fn on_frame_event(ctx: EventCtx<State, ZwlrScreencopyFrameV1>) {
@@ -69,7 +84,7 @@ fn on_frame_event(ctx: EventCtx<State, ZwlrScreencopyFrameV1>) {
     let capture = &mut ctx.state.capture;
     match ctx.event {
         Event::Buffer(buf) => {
-            capture.buffer = Some(BufferInfo {
+            capture.offers.push(BufferInfo {
                 format: buf.format,
                 width: buf.width,
                 height: buf.height,
